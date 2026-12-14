@@ -266,3 +266,18 @@ profiles:
       - stale-prebuilt-miniapp-bundle
       - unexported-build-stage-never-caches
     guide: AGENTS.md
+
+  - name: privacy_deny_list
+    description: The manifest loader and the raw-SQL safety layer that hide internal models
+    match:
+      path_prefix:
+        - src/cerebro_mcp/loaders/
+        - src/cerebro_mcp/safety.py
+    rules:
+      - text: >-
+          The internal-only deny list must cover every model whose table can still
+          exist: active `nodes` AND the manifest's `disabled` section. dbt never
+          drops a disabled model's table.
+        lesson: disabled-model-leaves-deny-list
+    hazards:
+      - disabled-model-leaves-deny-list

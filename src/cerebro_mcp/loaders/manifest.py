@@ -34,6 +34,14 @@ logger = logging.getLogger(__name__)
 INTERNAL_ONLY_TAGS = frozenset({"internal_only", "privacy:tier_internal"})
 
 
+def _is_internal_only(node: dict) -> bool:
+    """An `internal_only` / `privacy:tier_internal` tag, or `meta.expose_to_mcp = false`."""
+    meta = node.get("config", {}).get("meta") or node.get("meta") or {}
+    return any(t in INTERNAL_ONLY_TAGS for t in node.get("tags") or []) or (
+        isinstance(meta, dict) and meta.get("expose_to_mcp") is False
+    )
+
+
 class ManifestLoader:
     """Loads and indexes dbt manifest.json for efficient lookups."""
 
@@ -261,8 +269,7 @@ class ManifestLoader:
                 # `execute_query`-style raw-SQL recovery.
                 tags = node.get("tags", []) or []
                 _meta = node.get("config", {}).get("meta") or node.get("meta") or {}
-                _expose_false = isinstance(_meta, dict) and _meta.get("expose_to_mcp") is False
-                if any(t in INTERNAL_ONLY_TAGS for t in tags) or _expose_false:
+                if _is_internal_only(node):
                     # Record both the model name and its physical alias so the
                     # raw-SQL deny list (safety.INTERNAL_ONLY_TABLES) covers
                     # every internal model, not just the two hardcoded bridges.
@@ -383,6 +390,14 @@ class ManifestLoader:
 
         parent_map = data.get("parent_map", {})
         child_map = data.get("child_map", {})
+
+        # A disabled model leaves `nodes`, but dbt keeps its table in the
+        # warehouse: an internal one must stay on the raw-SQL deny list.
+        for versions in (data.get("disabled") or {}).values():
+            for node in versions or ():
+                if isinstance(node, dict) and node.get("resource_type") == "model" and _is_internal_only(node):
+                    internal_only_names.add(node["name"])
+                    internal_only_names.add(node.get("alias", node["name"]))
 
         # Extend the raw-SQL internal-only deny list with every internal model
         # discovered this load (defence-in-depth for execute_query; the index

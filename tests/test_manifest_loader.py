@@ -776,3 +776,36 @@ class TestInternalOnlyFilter:
         assert "fct_public_mart" in names
         assert "int_secret_bridge" not in names
         assert "int_meta_blocked" not in names
+
+    def test_disabled_internal_models_stay_on_raw_sql_deny_list(self, monkeypatch):
+        # dbt moves a disabled model from `nodes` to `disabled` but leaves its
+        # table in the warehouse, so archiving an internal model must not make
+        # that table queryable by name.
+        from cerebro_mcp import safety
+
+        monkeypatch.setattr(safety, "INTERNAL_ONLY_TABLES", set())
+        disabled = {
+            "model.gnosis_dbt.int_archived_bridge": [{
+                "resource_type": "model", "name": "int_archived_bridge",
+                "alias": "int_archived_bridge_v2",
+                "tags": ["privacy:tier_internal"], "config": {"enabled": False},
+            }],
+            "model.gnosis_dbt.api_archived_users": [{
+                "resource_type": "model", "name": "api_archived_users",
+                "alias": "api_archived_users", "tags": [],
+                "config": {"enabled": False, "meta": {"expose_to_mcp": False}},
+            }],
+            "model.gnosis_dbt.fct_archived_public": [{
+                "resource_type": "model", "name": "fct_archived_public",
+                "alias": "fct_archived_public", "tags": ["production"],
+                "config": {"enabled": False},
+            }],
+        }
+        ManifestLoader()._build_indexes_internal(
+            {"nodes": {}, "disabled": disabled, "sources": {}, "parent_map": {}, "child_map": {}}
+        )
+
+        for table in ("int_archived_bridge", "int_archived_bridge_v2", "api_archived_users"):
+            ok, err = safety.validate_query(f"SELECT * FROM `dbt`.`{table}`")
+            assert ok is False and "internal-only" in err, table
+        assert safety.validate_query("SELECT * FROM dbt.fct_archived_public")[0] is True
