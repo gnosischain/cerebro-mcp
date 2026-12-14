@@ -235,6 +235,8 @@ RETRIEVAL_CASES = [
      "docker-rebuilds-ui-from-its-own-list"),
     ("eval scenario fails after corpus rebuilt score unchanged",
      "eval-single-id-pin-on-shared-symptom"),
+    ("internal-only table became queryable after models were disabled",
+     "disabled-model-leaves-deny-list"),
 ]
 
 

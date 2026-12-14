@@ -141,6 +141,11 @@ separate corpus.
 
 ## Runtime and configuration
 
+- [disabled-model-leaves-deny-list](disabled-model-leaves-deny-list.md) `observed` —
+  the `execute_query` deny list was built from manifest `nodes` only, so disabling an
+  internal dbt model (an archive) made its still-existing table queryable by name at
+  the next pod start. Found while planning the Mixpanel archive (9 tables); fix in
+  tree, pending deploy.
 - [silenced-write-can-still-block](silenced-write-can-still-block.md) `enforced` —
   a `try/except` around every writer handles the wrong half: a write that BLOCKS is
   not an exception. `sqlite3.connect(timeout=...)` bounds only the BUSY handler, not
