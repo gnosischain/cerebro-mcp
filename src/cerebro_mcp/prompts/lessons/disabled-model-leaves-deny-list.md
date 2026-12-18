@@ -4,7 +4,7 @@ title: >-
   Disabling an internal dbt model took its table off the execute_query deny list,
   though dbt leaves the table in the warehouse — the loader must read the
   manifest's `disabled` section too
-status: observed
+status: enforced
 layer: mcp-tool
 scope: >-
   the raw-SQL deny list (safety.INTERNAL_ONLY_TABLES) that loaders/manifest.py
@@ -17,7 +17,7 @@ symptom: >-
   refuse; a table blocked as internal-only becomes queryable after the MCP
   restarts; models were archived or set to enabled false in dbt and their privacy
   protection disappeared; the deny list got smaller after a dbt change
-last_verified: 2026-12-14
+last_verified: 2026-12-18
 evidence:
   - >-
     src/cerebro_mcp/loaders/manifest.py _build_indexes_internal collected
@@ -36,7 +36,17 @@ evidence:
     refused 0 of the 9 by name, the fixed loader refuses 9 of 9, and a
     non-internal table is still allowed
   - tests/test_manifest_loader.py::TestInternalOnlyFilter::test_disabled_internal_models_stay_on_raw_sql_deny_list
-  - fix in tree, pending deploy (src/cerebro_mcp/loaders/manifest.py, _is_internal_only and the `disabled` loop)
+  - >-
+    fix merged as b6bcf94 (PR #7: _is_internal_only and the `disabled` loop in
+    src/cerebro_mcp/loaders/manifest.py) and deployed 2026-12-14, four days before
+    the first dbt change that exercised it
+  - >-
+    verified 2026-12-18 on the real case: the Mixpanel archive (dbt-cerebro #82)
+    published a manifest with its 77 models under `disabled`, 9 of them internal. In
+    a fresh process the deployed loader refuses 9 of 9 by name and the pre-fix loader
+    0 of 9 (deny list 40 against 31), and a non-internal archived table stays
+    queryable. The running pod reloaded the same manifest and still refuses
+    int_mixpanel_ga_user_profile
 ---
 ## Symptom
 
@@ -69,6 +79,12 @@ After a dbt change that disables models, load the published manifest, list the
 refused. A model whose files were deleted is in neither section, so its table must
 be dropped, or its name hardcoded in `INTERNAL_ONLY_TABLES`.
 
+Run that check in a fresh process, not against the running pod. The pod keeps every
+name it registered before the change, and it reloads the manifest only when a dbt
+tool such as `get_model_details` runs (`system_status` shows the loaded hash and load
+time without triggering a reload). A live refusal after the change therefore says
+nothing about the next pod start, which is where the gap opens.
+
 ## Safe remediation
 
 The loader applies the same `_is_internal_only` predicate to `disabled` nodes and
@@ -79,5 +95,6 @@ set in `safety.py`.
 ## Enforcement
 
 `tests/test_manifest_loader.py::TestInternalOnlyFilter::test_disabled_internal_models_stay_on_raw_sql_deny_list`
-failed on the unfixed loader on 2026-12-14 and passes with the fix. The record stays
-`observed` until the fix is deployed, then moves to `enforced`.
+failed on the unfixed loader on 2026-12-14 and passes with the fix; it runs in CI
+through `make bench-check`. The fix shipped in b6bcf94 (deployed 2026-12-14), and the
+Mixpanel archive confirmed it on the published manifest on 2026-12-18.
